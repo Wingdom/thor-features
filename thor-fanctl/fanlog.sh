@@ -3,7 +3,10 @@
 #
 # Purpose: find out whether usb-therm actually crosses its 43 C stock trip
 # during real charging, and how high it gets -- the one number behind the
-# choice of 60 C for quiet mode.
+# choice of 60 C for quiet mode. Answer: yes, 47.5 C at idle on charge and
+# 55.7 C under load. LineageOS raised that trip to 47 C upstream in nightlies
+# from 20261214, so re-running this on a newer build measures a different
+# baseline; the script reads whatever the trips currently are.
 #
 # Node indices are RESOLVED BY TYPE at startup, never hardcoded.
 #

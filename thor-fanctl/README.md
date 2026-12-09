@@ -34,25 +34,67 @@ boots (it was 34 on 2026-10-20 and 35 on 2026-10-21, same build). Writing `pwm1`
 is overwritten at the next evaluation. Moving a trip changes the governor's
 *input*, which is both effective and safe.
 
-The specific defect being fixed: `usb-therm` trips at **43 °C → fan state 6-7**
-(pwm 120-150), while the CPU ladder only reaches state 6-7 at **80 °C**. Those
-values are inherited verbatim from Qualcomm's `kalama-sg-hhg` reference design,
-where they drove a 0-100 `fancontroller` at 80/100.
+## The defect this was built for, and its upstream fix
+
+`usb-therm` tripped at **43 °C → fan state 6-7** (pwm 120-150), while the CPU
+ladder only reaches state 6-7 at **80 °C**. Those values were inherited
+verbatim from Qualcomm's `kalama-sg-hhg` reference design, where they drove a
+0-100 `fancontroller` at 80/100. The connector sits near 43 °C whenever the
+device is charging, so the fan held ~47 % duty with the SoC idle below 40 °C.
+
+**LineageOS has fixed that upstream.** `usb-therm`'s two fan trips became
+**47 °C → state 1-2** and **52 °C → state 3-4**, leaving the higher states to
+the CPU and GPU zones — [change 517882][fix], merged 2026-12-09, closing
+[LineageOS/issues#816][issue], which this project reported and diagnosed.
+`odin2thor` nightlies are weekly on Mondays, so the first build carrying it is
+**20261214**.
+
+That changes what this module is for:
+
+- **up to 20261207** — it fixes the 43 °C trip, and offers tiers.
+- **20261214 onward** — the loud idle is gone without it. What remains is the
+  **tier choice**: three CPU/GPU ramp profiles, plus a `usb-therm` that steps
+  back further than upstream's.
+
+Upstream still declines any user-facing fan control ([#816][issue]), so the
+tiers have no official equivalent either way.
+
+[fix]: https://review.lineageos.org/c/LineageOS/android_kernel_ayn_qcs8550-devicetrees/+/517882
+[issue]: https://github.com/LineageOS/issues/issues/816
 
 ## Modes
 
 | Mode | usb-therm | CPU/GPU ladder |
 |---|---|---|
-| `quiet` | 43/45 °C -> **60/62 °C** | untouched (stock) |
-| `balanced` | 43/45 °C -> 60/62 °C | shifted **-5 °C** (ramps sooner) |
-| `performance` | 43/45 °C -> 60/62 °C | shifted **-10 °C** (ramps sooner still) |
+| `quiet` | first trip raised to **60 °C**, second keeps the stock gap | untouched (stock) |
+| `balanced` | same | shifted **-5 °C** (ramps sooner) |
+| `performance` | same | shifted **-10 °C** (ramps sooner still) |
 | `default` | restored from recorded originals | restored |
+
+All three tiers apply the same `usb-therm` plan; they differ only in the
+ladder. That plan is **absolute** for the first trip (`USB_QUIET_TEMP`, 60 °C)
+and **relative** for the second, which keeps whatever gap the recorded
+originals had, with a 2 °C minimum. So it follows the build it is installed on
+with no code change:
+
+| recorded originals | `quiet` applies |
+|---|---|
+| 43000 / 45000 (to 20261207) | 60000 / **62000** |
+| 47000 / 52000 (20261214 on) | 60000 / **65000** |
+
+Both stay under `USB_CEILING` (70 °C), so the clamp is never reached.
 
 `quiet`, `balanced` and `performance` are the three user-facing tiers, and they
 are what the picker in `thor-fan-tile` offers. `default` is a CLI-only restore
-used by `uninstall.sh`; it is deliberately not selectable, because stock
-includes the 43 °C `usb-therm` trip this module exists to fix. "LineageOS
-stock" is the module being disabled, not a mode.
+used by `uninstall.sh`.
+
+**Why `default` is not in the picker, and what changed.** It was excluded
+because stock contained the 43 °C `usb-therm` trip this module exists to fix:
+"go back to stock" meant "go back to the loud fan", and the way to get there is
+disabling the module, not picking a mode. From 20261214 that premise is gone —
+stock is 47 °C / state 1-2, which is a reasonable place to be. The exclusion
+still stands because nothing in the tile has changed; whether to offer it on a
+patched build is **an open decision, not a settled one**.
 
 ```
 fanctl status | quiet | balanced | performance | default [--dry-run]
@@ -100,9 +142,9 @@ re-evaluation. A single nudge took the fan 6 -> 0.
 
 ```
 ./build.sh          # runs both suites, refuses to package on failure
-./tests/test_plan.sh    # 15 tests, pure logic, no device
-./tests/test_module.sh  # 31 tests, module structure + safety guards
-adb shell su -c 'fanctl selftest'   # 9 checks, on-device, read-only
+./tests/test_plan.sh    # 22 tests, pure logic, no device
+./tests/test_module.sh  # 37 tests, module structure + safety guards
+adb shell su -c 'fanctl selftest'   # 11 checks, on-device, read-only
 ```
 
 Verified on device (LineageOS `24.0-20261019`, kernel 5.15.220):
@@ -111,8 +153,14 @@ Verified on device (LineageOS `24.0-20261019`, kernel 5.15.220):
 - revert `default`: 32 trips checked, 0 mismatches
 - survives reboot: `service.sh` re-captures originals and re-applies the mode
 - **kill switch**: `touch /data/adb/modules/thor-fanctl/disable` + reboot ->
-  `fanctl` gone from PATH, every trip back to stock (43000/45000, 55000)
+  `fanctl` gone from PATH, every trip back to stock (43000/45000, 55000 on that
+  build)
 - idle after fix: state 0 / pwm 0 at ~42 °C, where it previously latched at 6
+
+**That build predates the upstream fix**, so every measurement below describes
+the 43 °C baseline. Nothing has been re-run on 20261214 or later: the module's
+behaviour on a patched build is reasoned from the planner (the table above) and
+is **not yet observed on hardware**.
 
 **The premise is confirmed by measurement.** An earlier version of this section
 said `usb-therm` "stayed around 40-42 °C and never crossed the stock 43 °C
@@ -123,12 +171,14 @@ out of date when written:
   game load — 12.7 °C past the stock 43 °C trip, with the fan pinned at state
   6-8 the whole time.
 - **47.5 °C at idle**, plugged in with nothing running, held across ~30 s of
-  sampling. The stock trip is exceeded with no load at all, which is the
-  clearest statement of why this module exists.
+  sampling. The 43 °C trip is exceeded with no load at all, which is why this
+  module was built — and is the behaviour upstream's change responds to. Note
+  that it also sits above upstream's new 47 °C trip, which asks for state 1-2.
 
 `performance` has also been applied on hardware, by the device's owner.
 
-**Still genuinely open:** the **60 °C `quiet` trip has never been validated.**
+**Still genuinely open:** the **60 °C `quiet` trip has never been validated**
+on either baseline (60/62 before 20261214, 60/65 after).
 `usb-therm` has not been observed reaching 60 °C, so whether that trip ever
 fires in practice is unproven — and the 55.7 °C session charged at only ~4.5 W,
 because the battery was in constant-voltage taper and PD cannot negotiate while

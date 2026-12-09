@@ -24,14 +24,21 @@ only the system can bind it.
 ## The three tiers, and the one that is missing
 
 `Quiet`, `Balanced` and `Performance` differ only in how far the CPU/GPU fan
-ladder is shifted down. All three apply the same `usb-therm` fix, which is the
-reason the module exists.
+ladder is shifted down. All three apply the same `usb-therm` plan.
 
 **"Stock" is deliberately not offered.** Going back to LineageOS behaviour
-means *disabling the Magisk module*, not picking a mode — offering it in the
-picker would be offering the loud 43 °C `usb-therm` behaviour back. `FanMode`
-still carries a `STOCK` value so the tile can report honestly when the module
-is installed but no tier has been chosen yet.
+means *disabling the Magisk module*, not picking a mode — and when this was
+written, offering it in the picker would have been offering the loud 43 °C
+`usb-therm` behaviour back. `FanMode` still carries a `STOCK` value so the tile
+can report honestly when the module is installed but no tier has been chosen
+yet.
+
+**The reason has weakened.** LineageOS moved `usb-therm` to 47 °C / fan state
+1-2 upstream, reaching `odin2thor` nightlies from **20261214**, so stock is no
+longer loud at idle. On such a build "Stock" would be a defensible fourth
+choice. The tile is unchanged and still hides it; making it selectable is an
+open decision, and would need the tile to know which baseline it is running on
+rather than assuming the defect. See `thor-fanctl/README.md`.
 
 ## What the tile shows
 
@@ -127,13 +134,13 @@ point present.
 ## Tests
 
 ```
-bash build.sh     # runs 43 host tests, then packages; refuses to package on failure
+bash build.sh     # runs 62 host tests, then packages; refuses to package on failure
 ```
 
-43 tests across `FanMode` (wire words, tier ordering, the `STOCK` exclusion),
+56 unit tests across `FanMode` (wire words, tier ordering, the `STOCK` exclusion),
 `TileRender` (state selection, including the never-unavailable-at-rest rule)
 and `FanctlClient` (argv construction, output parsing and failure fallbacks,
-through a fake runner).
+through a fake runner), plus 6 in `../tests/test_tile_root_timing.sh`.
 
 `FanTileService` has no host tests: it is deliberately a thin shell over the
 pure classes, and what remains is Android plumbing that only means anything on

@@ -5,13 +5,18 @@ package com.thorfeatures.fanctl;
  *
  * The three *tiers* -- QUIET, BALANCED, PERFORMANCE -- are what the picker
  * offers. They differ only in how far the CPU/GPU fan ladder is shifted down;
- * all three apply the same usb-therm fix.
+ * all three apply the same usb-therm plan.
  *
  * STOCK is deliberately NOT a tier. "LineageOS stock" means disabling the
- * Magisk module, not selecting a mode -- offering it here would be offering the
- * loud 43 C usb-therm behaviour the module exists to fix. It remains in this
- * enum only so the tile can honestly report what fanctl says if the module is
- * installed but no tier has been chosen yet.
+ * Magisk module, not selecting a mode -- and when this was written, offering it
+ * here would have been offering back the loud 43 C usb-therm behaviour the
+ * module exists to fix. It remains in this enum so the tile can honestly report
+ * what fanctl says if the module is installed but no tier has been chosen yet.
+ *
+ * That reason is weaker on LineageOS nightlies from 20261214, which moved
+ * usb-therm to 47 C / fan state 1-2 upstream: stock is no longer loud at idle
+ * there. Whether to promote STOCK to a selectable tier on such a build is an
+ * open decision -- it is left out of the picker until it is made.
  *
  * Pure logic -- no Android dependencies -- so it is unit-tested on the host.
  */
