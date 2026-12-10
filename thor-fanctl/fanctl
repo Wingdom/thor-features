@@ -45,8 +45,25 @@ USB_GAP=${USB_GAP:-2000}          # keep trip3 above trip2 by the stock margin
 USB_CEILING=${USB_CEILING:-70000} # hard clamp, never exceeded
 USB_FLOOR=${USB_FLOOR:-35000}
 
+# LineageOS relaxed usb-therm's fan cooling map upstream on 2026-12-09 (change
+# 517882, closing LineageOS/issues#816): 43 C -> fan state 6-7 became
+# 47 C -> state 1-2, and 45 C -> 7-8 became 52 C -> 3-4. odin2thor nightlies
+# are weekly, so the first build carrying it is 20261214.
+#
+# On such a build there is nothing here to fix, and raising the trip to 60 C
+# would only remove upstream's mild low-end assist -- so every mode leaves
+# usb-therm exactly as found, and fanctl becomes a ladder-only adjustment.
+#
+# sysfs does not expose the fan state a cooling map requests (only the trip
+# temperature), so the recorded stock temperature is the only signal available.
+# 47000 is upstream's value; the test is >=, on the FIRST usb-therm fan trip,
+# decided once and applied to every usb-therm trip so the zone cannot end up
+# half-managed.
+USB_RELAXED_AT=${USB_RELAXED_AT:-47000}
+
 # The three user-facing tiers differ only in how far the CPU/GPU fan ladder is
-# shifted down; all three apply the same usb-therm fix. Offsets are negative
+# shifted down; all three apply the same usb-therm plan (raise it to 60 C on a
+# pre-20261214 build, leave it alone on a relaxed one). Offsets are negative
 # only -- lowering a fan trip adds cooling, so it is safe by construction.
 #
 #   quiet        0       stock ladder: fan off at idle, ramps at 50/55 C
@@ -73,13 +90,26 @@ plan_for_mode() {
             case "$_mode" in
             default) _val=$_orig ;;
             quiet|balanced|performance)
-                # first fan trip gets the target; any later trip keeps its
-                # original offset above the first, preserving the ladder shape
+                # Decided once, on the first fan trip of the zone: a stock
+                # value at or above USB_RELAXED_AT means upstream already
+                # relaxed this cooling map, and the whole zone is left alone.
                 if [ "${_usb_seen:-0}" = 0 ]; then
-                    _val=$USB_QUIET_TEMP
                     _usb_first_orig=$_orig
                     _usb_seen=1
+                    _usb_relaxed=0
+                    [ "$_orig" -ge "$USB_RELAXED_AT" ] && _usb_relaxed=1
+                    _usb_first=1
                 else
+                    _usb_first=0
+                fi
+                if [ "${_usb_relaxed:-0}" = 1 ]; then
+                    _val=$_orig
+                elif [ "$_usb_first" = 1 ]; then
+                    # first fan trip gets the target
+                    _val=$USB_QUIET_TEMP
+                else
+                    # any later trip keeps its original offset above the
+                    # first, preserving the ladder shape
                     _delta=$(( _orig - _usb_first_orig ))
                     [ "$_delta" -lt "$USB_GAP" ] && _delta=$USB_GAP
                     _val=$(( USB_QUIET_TEMP + _delta ))
@@ -199,6 +229,14 @@ status() {
             [ "$(cat "$c/type" 2>/dev/null)" = "pwm-fan" ] && echo "$c"; done | head -1)
     if [ -n "$cd" ]; then
         echo "fan: $(basename "$cd") state $(cat "$cd/cur_state")/$(cat "$cd/max_state")  pwm1=$(cat /sys/class/hwmon/hwmon0/pwm1 2>/dev/null)"
+    fi
+    uorig=$(awk '$1=="usb-therm"{print $3; exit}' "$ORIG_FILE" 2>/dev/null)
+    if [ -n "${uorig:-}" ]; then
+        if [ "$uorig" -ge "$USB_RELAXED_AT" ]; then
+            echo "usb-therm: stock ${uorig} >= ${USB_RELAXED_AT} -- relaxed upstream, left untouched"
+        else
+            echo "usb-therm: stock ${uorig} < ${USB_RELAXED_AT} -- managed by fanctl"
+        fi
     fi
     echo
     printf '  %-10s %-46s %8s %8s %8s\n' ZONE TRIP NOW ORIG TEMP

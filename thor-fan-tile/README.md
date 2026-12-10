@@ -24,14 +24,27 @@ only the system can bind it.
 ## The three tiers, and the one that is missing
 
 `Quiet`, `Balanced` and `Performance` differ only in how far the CPU/GPU fan
-ladder is shifted down. All three apply the same `usb-therm` fix, which is the
-reason the module exists.
+ladder is shifted down. All three apply the same `usb-therm` plan.
 
 **"Stock" is deliberately not offered.** Going back to LineageOS behaviour
-means *disabling the Magisk module*, not picking a mode — offering it in the
-picker would be offering the loud 43 °C `usb-therm` behaviour back. `FanMode`
-still carries a `STOCK` value so the tile can report honestly when the module
-is installed but no tier has been chosen yet.
+means *disabling the Magisk module*, not picking a mode — and when this was
+written, offering it in the picker would have been offering the loud 43 °C
+`usb-therm` behaviour back. `FanMode` still carries a `STOCK` value so the tile
+can report honestly when the module is installed but no tier has been chosen
+yet.
+
+**That reason was resolved upstream, not in the tile.** LineageOS moved
+`usb-therm` to 47 °C / fan state 1-2, reaching `odin2thor` nightlies from
+**20261214**, so stock is no longer loud at idle. Rather than add a fourth
+entry, `thor-fanctl` v0.6.0 detects a relaxed build and stops touching
+`usb-therm` at all — so on such a build `Quiet` already *is* upstream policy,
+and there is nothing for a "Stock" entry to offer that `Quiet` does not.
+
+The tile therefore keeps three entries on both baselines, and needs to know
+nothing about which one it is running on. A fourth entry would also have to be
+ranked for `thor-appwatch`'s `max(baseline, top app, bottom app)`, and "stock"
+has no honest place on that axis: it adds *more* fan at idle than `Quiet` and
+the *same* under load. See `thor-fanctl/README.md`.
 
 ## What the tile shows
 
@@ -127,13 +140,13 @@ point present.
 ## Tests
 
 ```
-bash build.sh     # runs 43 host tests, then packages; refuses to package on failure
+bash build.sh     # runs 62 host tests, then packages; refuses to package on failure
 ```
 
-43 tests across `FanMode` (wire words, tier ordering, the `STOCK` exclusion),
+56 unit tests across `FanMode` (wire words, tier ordering, the `STOCK` exclusion),
 `TileRender` (state selection, including the never-unavailable-at-rest rule)
 and `FanctlClient` (argv construction, output parsing and failure fallbacks,
-through a fake runner).
+through a fake runner), plus 6 in `../tests/test_tile_root_timing.sh`.
 
 `FanTileService` has no host tests: it is deliberately a thin shell over the
 pure classes, and what remains is Android plumbing that only means anything on
