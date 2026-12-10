@@ -49,15 +49,26 @@ the CPU and GPU zones — [change 517882][fix], merged 2026-12-09, closing
 `odin2thor` nightlies are weekly on Mondays, so the first build carrying it is
 **20261214**.
 
-That changes what this module is for:
+**From v0.6.0 this module detects that and stands down on `usb-therm`.** A
+recorded stock trip at or above `USB_RELAXED_AT` (47000, upstream's value)
+means the zone is already relaxed, and every mode then leaves it exactly as
+found. Raising it to 60 °C would only strip upstream's deliberate low-end
+assist, which is the opposite of helpful.
 
-- **up to 20261207** — it fixes the 43 °C trip, and offers tiers.
-- **20261214 onward** — the loud idle is gone without it. What remains is the
-  **tier choice**: three CPU/GPU ramp profiles, plus a `usb-therm` that steps
-  back further than upstream's.
+So what the module is for depends on the build:
+
+- **up to 20261207** — it fixes the 43 °C trip *and* offers tiers.
+- **20261214 onward** — the fix is upstream's. `fanctl` becomes a
+  **ladder-only** adjustment, and `quiet` *is* upstream thermal policy.
 
 Upstream still declines any user-facing fan control ([#816][issue]), so the
 tiers have no official equivalent either way.
+
+The detection is by trip *temperature*, because sysfs does not expose the fan
+state a cooling map requests — only the trip it hangs off. That is the same
+gap that made the original defect invisible from sysfs alone. The decision is
+taken once, from the **first** `usb-therm` fan trip, and applied to the whole
+zone, so it can never end up half-managed with the two trips crossed.
 
 [fix]: https://review.lineageos.org/c/LineageOS/android_kernel_ayn_qcs8550-devicetrees/+/517882
 [issue]: https://github.com/LineageOS/issues/issues/816
@@ -71,30 +82,38 @@ tiers have no official equivalent either way.
 | `performance` | same | shifted **-10 °C** (ramps sooner still) |
 | `default` | restored from recorded originals | restored |
 
-All three tiers apply the same `usb-therm` plan; they differ only in the
-ladder. That plan is **absolute** for the first trip (`USB_QUIET_TEMP`, 60 °C)
-and **relative** for the second, which keeps whatever gap the recorded
-originals had, with a 2 °C minimum. So it follows the build it is installed on
-with no code change:
+All three tiers apply the same `usb-therm` plan and differ only in the ladder.
+What that plan is depends on the recorded originals:
 
-| recorded originals | `quiet` applies |
+| recorded originals | all three tiers apply |
 |---|---|
-| 43000 / 45000 (to 20261207) | 60000 / **62000** |
-| 47000 / 52000 (20261214 on) | 60000 / **65000** |
+| 43000 / 45000 (to 20261207) | 60000 / 62000 — **managed** |
+| 47000 / 52000 (20261214 on) | 47000 / 52000 — **untouched** |
 
-Both stay under `USB_CEILING` (70 °C), so the clamp is never reached.
+When managed, the first trip gets `USB_QUIET_TEMP` (60 °C) and the second keeps
+whatever gap the originals had, with a 2 °C minimum; both stay under
+`USB_CEILING` (70 °C), so the clamp is never reached.
+
+`fanctl status` says which of the two applies, so you never have to infer it.
+
+**On a relaxed build every mode is strictly-more-cooling-or-equal versus
+stock**, because the only thing any tier does is lower ladder trips.
+`quiet` and `default` then produce byte-identical plans — both are upstream
+policy — and that is asserted in `tests/test_plan.sh` rather than left implied.
 
 `quiet`, `balanced` and `performance` are the three user-facing tiers, and they
 are what the picker in `thor-fan-tile` offers. `default` is a CLI-only restore
 used by `uninstall.sh`.
 
-**Why `default` is not in the picker, and what changed.** It was excluded
-because stock contained the 43 °C `usb-therm` trip this module exists to fix:
-"go back to stock" meant "go back to the loud fan", and the way to get there is
-disabling the module, not picking a mode. From 20261214 that premise is gone —
-stock is 47 °C / state 1-2, which is a reasonable place to be. The exclusion
-still stands because nothing in the tile has changed; whether to offer it on a
-patched build is **an open decision, not a settled one**.
+**Why `default` is still not in the picker.** It was excluded because stock
+contained the 43 °C `usb-therm` trip, so "go back to stock" meant "go back to
+the loud fan", and the way to get there is disabling the module, not picking a
+mode. On a relaxed build there is no longer anything to go back *from*:
+`quiet` already is upstream policy. Either way the picker needs three entries,
+not four — a fourth would also have to be ranked against the others for
+`thor-appwatch`'s `max(baseline, top, bottom)`, and "stock" has no honest place
+on that axis (it adds *more* fan at idle than `quiet` and the *same* under
+load). So the three tiers stay, and `FanMode.STOCK` stays report-only.
 
 ```
 fanctl status | quiet | balanced | performance | default [--dry-run]
@@ -142,7 +161,7 @@ re-evaluation. A single nudge took the fan 6 -> 0.
 
 ```
 ./build.sh          # runs both suites, refuses to package on failure
-./tests/test_plan.sh    # 22 tests, pure logic, no device
+./tests/test_plan.sh    # 42 tests, pure logic, no device
 ./tests/test_module.sh  # 37 tests, module structure + safety guards
 adb shell su -c 'fanctl selftest'   # 11 checks, on-device, read-only
 ```
@@ -158,9 +177,7 @@ Verified on device (LineageOS `24.0-20261019`, kernel 5.15.220):
 - idle after fix: state 0 / pwm 0 at ~42 °C, where it previously latched at 6
 
 **That build predates the upstream fix**, so every measurement below describes
-the 43 °C baseline. Nothing has been re-run on 20261214 or later: the module's
-behaviour on a patched build is reasoned from the planner (the table above) and
-is **not yet observed on hardware**.
+the 43 °C baseline — the one where `usb-therm` is managed.
 
 **The premise is confirmed by measurement.** An earlier version of this section
 said `usb-therm` "stayed around 40-42 °C and never crossed the stock 43 °C

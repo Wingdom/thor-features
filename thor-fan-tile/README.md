@@ -33,12 +33,18 @@ written, offering it in the picker would have been offering the loud 43 °C
 can report honestly when the module is installed but no tier has been chosen
 yet.
 
-**The reason has weakened.** LineageOS moved `usb-therm` to 47 °C / fan state
-1-2 upstream, reaching `odin2thor` nightlies from **20261214**, so stock is no
-longer loud at idle. On such a build "Stock" would be a defensible fourth
-choice. The tile is unchanged and still hides it; making it selectable is an
-open decision, and would need the tile to know which baseline it is running on
-rather than assuming the defect. See `thor-fanctl/README.md`.
+**That reason was resolved upstream, not in the tile.** LineageOS moved
+`usb-therm` to 47 °C / fan state 1-2, reaching `odin2thor` nightlies from
+**20261214**, so stock is no longer loud at idle. Rather than add a fourth
+entry, `thor-fanctl` v0.6.0 detects a relaxed build and stops touching
+`usb-therm` at all — so on such a build `Quiet` already *is* upstream policy,
+and there is nothing for a "Stock" entry to offer that `Quiet` does not.
+
+The tile therefore keeps three entries on both baselines, and needs to know
+nothing about which one it is running on. A fourth entry would also have to be
+ranked for `thor-appwatch`'s `max(baseline, top app, bottom app)`, and "stock"
+has no honest place on that axis: it adds *more* fan at idle than `Quiet` and
+the *same* under load. See `thor-fanctl/README.md`.
 
 ## What the tile shows
 
