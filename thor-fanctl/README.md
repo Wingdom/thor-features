@@ -179,6 +179,40 @@ Verified on device (LineageOS `24.0-20261019`, kernel 5.15.220):
 **That build predates the upstream fix**, so every measurement below describes
 the 43 °C baseline — the one where `usb-therm` is managed.
 
+### v0.6.0 on device (LineageOS `24.0-20261130-NIGHTLY`, 2026-12-10)
+
+The relaxed path cannot occur naturally on any released build yet — 20261214 is
+the first — so it was exercised by lowering `USB_RELAXED_AT` to 40000, which
+makes this build's stock 43000 read as relaxed. That is a real write through
+the real code path, not a simulation of the planner.
+
+- `status` reports the verdict both ways: `stock 43000 < 47000 -- managed by
+  fanctl`, and with the threshold lowered, `stock 43000 >= 40000 -- relaxed
+  upstream, left untouched`.
+- **managed path unchanged from v0.5.1**: all three tiers plan
+  `usb-therm` 60000/62000, `default` restores 43000/45000 — matching the host
+  tests against the device's own recorded originals.
+- **relaxed path leaves the zone alone**: `quiet` wrote `usb-therm` back to the
+  recorded stock 43000/45000, verified by read-back, while the ladder still
+  moved (`gpuss-0` 50000/55000 for quiet, 45000/50000 balanced, 40000/45000
+  performance).
+- **the downstream effect is real.** On that relaxed run the connector was at
+  46.4 °C, past the stock 45 °C trip, and the fan went to **state 8 / pwm 175**
+  within the same command. That is the original defect, reproduced on demand —
+  and the clearest demonstration of what the gate is protecting: on a build
+  where stock is 47 °C → state 1-2, the same code leaves a *mild* assist in
+  place instead of this.
+- survives reboot: `service.sh` re-captured 43000/45000 (32 trips) and
+  re-applied `performance`.
+- `fanctl selftest` — 11/11.
+- **kill switch**: `disable` + reboot → `fanctl` gone from PATH, `usb-therm`
+  43000/45000, `cpu-1-9`/`cpu-1-10` trip 5 at 55000, `gpuss-0`/`gpuss-1`
+  trip 4 at 50000. Re-enabled and rebooted back to `performance`.
+
+Not exercised: the genuine 47000/52000 baseline, which needs nightly 20261214.
+Everything above says the code takes the right branch and writes the right
+values; it does not say how upstream's state 1-2 assist feels in use.
+
 **The premise is confirmed by measurement.** An earlier version of this section
 said `usb-therm` "stayed around 40-42 °C and never crossed the stock 43 °C
 threshold on its own", so the day-to-day benefit was unproven. That was already
