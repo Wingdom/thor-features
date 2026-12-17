@@ -64,15 +64,19 @@ secondary-display entry is preserved verbatim.
 
 ## What it does NOT do
 
-**It does not fix the rotation bug.** The underlying fault is that the
-accelerometer axes are not remapped to match SurfaceFlinger's 90-degree
-rotation, so sensor-derived rotation is 90 degrees off. This module stops
-*apps* from rotating the display; it does not change what the *sensor*
-reports.
+**It does not touch auto-rotate.** This module stops *apps* from rotating the
+display; it does not change what the *sensor* reports. Sensor-driven rotation
+was once 90 degrees off, but that was the stale persist registry described
+under **Status**, not anything this module can or should correct, so the
+workaround it was paired with (auto-rotate on, every angle except 0 disabled)
+is no longer needed.
 
-Note that the sensor fault itself has since been fixed — see **Status** above —
-so the sensor-side workaround it was paired with (auto-rotate on, every angle
-except 0 disabled) is no longer needed either.
+If auto-rotate turns the screen to portrait while the device is held in normal
+play pose, check the registry again. Builds from December 2026 onwards rotate
+the sensor axes in software (`sensors.ayn`) and ship the stock axis mapping, so
+a unit that ran the registry wipe on an earlier build still holds the old
+corrected mapping, which then gets rotated a second time. Wiping the registry
+again and rebooting fixes it.
 
 **It does not touch display density.** That is a separate concern and lives in
 its own module. For the record of why it cannot be done with `system.prop`:
